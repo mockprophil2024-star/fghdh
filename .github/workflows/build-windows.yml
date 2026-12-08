@@ -1,0 +1,68 @@
+name: Build QOW Sizing Automation Pro (Windows)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Check required files exist
+        shell: pwsh
+        run: |
+          foreach ($f in @("qow_sizing_automation_pro.py", "QOWSizingAutomationPro.spec", "installer.iss", "wallpaper.jpg")) {
+            if (-not (Test-Path $f)) { Write-Error "Missing required file: $f"; exit 1 }
+          }
+
+      - name: Build EXE with PyInstaller
+        run: python -m PyInstaller QOWSizingAutomationPro.spec --noconfirm --clean
+
+      - name: Verify EXE was created
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist\QOWSizingAutomationPro.exe")) { Write-Error "EXE not found"; exit 1 }
+          Get-Item "dist\QOWSizingAutomationPro.exe" | Format-List Name, Length
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer with Inno Setup
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: QOWSizingAutomationPro-Windows
+          path: |
+            dist/QOWSizingAutomationPro.exe
+            Output/QOWSizingAutomationPro_2026_Setup.exe
+
+      - name: Create GitHub Release (on version tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/QOWSizingAutomationPro.exe
+            Output/QOWSizingAutomationPro_2026_Setup.exe
